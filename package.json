@@ -1,0 +1,11 @@
+{
+  "name": "lecture-critique",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Compagnon de lecture critique pour Zotero : te questionne sans lire à ta place.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "start": "python3 -m http.server 8080"
+  }
+}
