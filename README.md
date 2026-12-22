@@ -33,7 +33,7 @@ Sur iPad : Safari → Partager → **Sur l'écran d'accueil** pour l'installer c
 
 ## Limites connues
 - Le lien entre le surlignage et les critères est **lexical** (mots communs), pas sémantique : il rate les synonymes.
-- Seuls les 100 dernières annotations de la **bibliothèque personnelle** sont lues (pas encore les bibliothèques de groupe).
+- Seules les 100 dernières annotations de chaque bibliothèque (personnelle et groupes accessibles avec ta clé) sont lues.
 - Le texte intégral n'existe que si Zotero l'a indexé ; sinon la section 3 le dit.
 - Pas encore testé sur un vrai iPad : dis-moi ce qui coince.
 
