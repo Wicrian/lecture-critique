@@ -12,7 +12,7 @@ Compagnon de lecture pour **Zotero** : il te questionne pendant ta revue de litt
 5. **Lecture seule.** L'outil n'écrit jamais dans Zotero.
 
 ## Ce que fait la version 0.1
-- Lit tes **surlignages et commentaires** récents dans Zotero (synchronisés depuis l'iPad).
+- **Lire → Mes textes** : tu choisis la **collection Zotero de ton projet** (bibliothèque personnelle ou groupe), puis un texte. L'outil charge ses surlignages et commentaires (synchronisés depuis l'iPad). L'onglet « Récemment annotés » liste les PDF où tu as annoté récemment.
 - Te laisse classer chaque surlignage : **intrigant** (ça m'attire), **pertinent** (ça répond à ma question), ou les deux.
 - Montre à quel critère de **ta** grille un surlignage ressemble (indice par mots communs, qui peut se tromper).
 - Optionnel : repère des **passages non surlignés** qui ressemblent à tes critères, si Zotero a indexé le texte intégral du PDF.
@@ -23,7 +23,7 @@ Compagnon de lecture pour **Zotero** : il te questionne pendant ta revue de litt
 1. Crée une clé sur <https://www.zotero.org/settings/keys/new> : **uniquement** l'accès en lecture à ta bibliothèque personnelle.
 2. Ouvre la page (voir « Héberger »), puis **Réglages → colle la clé → Se connecter**.
 3. **Mes critères** : écris ta question de recherche et tes critères d'inclusion/exclusion.
-4. **Lire** : choisis un article récemment annoté.
+4. **Lire** : choisis la collection de ton projet, puis un texte. Lis et surligne dans l'app Zotero ; reviens ici après la synchronisation pour décider et te faire challenger.
 
 Sur iPad : Safari → Partager → **Sur l'écran d'accueil** pour l'installer comme une app.
 

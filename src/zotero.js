@@ -57,3 +57,56 @@ export async function fetchFulltext(prefix, key, attachmentKey) {
   const r = await call(`${prefix}/items/${attachmentKey}/fulltext`, key, { allow404: true });
   return r?.content ?? null;
 }
+
+// ---------- Parcourir une collection (les textes de ton projet) ----------
+const authorsOf = (d) => (d.creators ?? []).slice(0, 2).map((c) => c.lastName || c.name).filter(Boolean).join(', ');
+const yearOf = (d) => (d.date ?? '').match(/\d{4}/)?.[0] ?? '';
+const mapAnnotation = (d) => ({
+  key: d.key, type: d.annotationType, text: d.annotationText ?? '', comment: d.annotationComment ?? '',
+  color: d.annotationColor ?? '', page: d.annotationPageLabel ?? '', modified: d.dateModified,
+});
+
+/** Collections d'une bibliothèque, avec leur chemin complet (« Revue › PubMed »). */
+export async function listCollections(prefix, key) {
+  const all = [];
+  for (let start = 0; start < 500; start += 100) {
+    const r = await call(`${prefix}/collections?limit=100&start=${start}`, key);
+    all.push(...r);
+    if (r.length < 100) break;
+  }
+  const by = new Map(all.map((c) => [c.data.key, c.data]));
+  const path = (c, depth = 0) => (c.parentCollection && by.get(c.parentCollection) && depth < 8 ? path(by.get(c.parentCollection), depth + 1) + ' › ' : '') + c.name;
+  return all.map((c) => ({ key: c.data.key, name: path(c.data) })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+}
+
+/** Documents de premier niveau d'une collection (articles, livres, PDF seuls). */
+export async function listCollectionItems(prefix, key, collectionKey) {
+  const all = [];
+  for (let start = 0; start < 500; start += 100) {
+    const r = await call(`${prefix}/collections/${collectionKey}/items/top?limit=100&start=${start}&sort=title`, key);
+    all.push(...r);
+    if (r.length < 100) break;
+  }
+  return all.filter((i) => i.data.itemType !== 'note').map((i) => ({
+    key: i.data.key, itemType: i.data.itemType,
+    title: i.data.title || i.data.filename || '(sans titre)', authors: authorsOf(i.data), year: yearOf(i.data), prefix,
+  }));
+}
+
+/** Charge un document : ses PDF et toutes les annotations qu'on y a faites. */
+export async function loadReading(prefix, key, item) {
+  let atts;
+  if (item.itemType === 'attachment') atts = [{ key: item.key, pdf: true }];
+  else {
+    const ch = await call(`${prefix}/items/${item.key}/children`, key);
+    atts = ch.filter((c) => c.data.itemType === 'attachment').map((c) => ({ key: c.data.key, pdf: c.data.contentType === 'application/pdf' }));
+  }
+  const annotations = [];
+  for (const a of atts) {
+    const ch = await call(`${prefix}/items/${a.key}/children?itemType=annotation&limit=100`, key);
+    annotations.push(...ch.map((c) => mapAnnotation(c.data)));
+  }
+  annotations.sort((a, b) => (a.page || '').localeCompare(b.page || '', undefined, { numeric: true }));
+  const main = atts.find((a) => a.pdf) ?? atts[0];
+  return { attachmentKey: main?.key ?? item.key, prefix, library: '', title: item.title, authors: item.authors, year: item.year, annotations, lastModified: '', hasPdf: atts.length > 0 };
+}

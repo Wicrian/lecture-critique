@@ -1,4 +1,4 @@
-import { getKeyInfo, listGroups, fetchRecentReadings, fetchFulltext } from './zotero.js';
+import { getKeyInfo, listGroups, fetchRecentReadings, fetchFulltext, listCollections, listCollectionItems, loadReading } from './zotero.js';
 import { matchCriteria, annotationText, buildChallenge, unhighlightedCandidates, journalStats, truncate } from './logic.js';
 
 // ---------- Stockage (uniquement dans ce navigateur) ----------
@@ -16,6 +16,8 @@ const persist = () => { save('lc.profile', S.profile); save('lc.tags', S.tags); 
 
 let view = S.key ? 'lire' : 'reglages';
 let readings = null, loading = false, error = '', current = null, diag = [];
+let libs = [], collections = [], items = null, mode = 'collection', busy = '';
+const sel = load('lc.sel', { lib: 0, col: '' });
 const ui = { challenge: null, candidates: null, candidatesMsg: '' };
 
 // ---------- Petit utilitaire DOM (jamais d'innerHTML : le texte de Zotero reste du texte) ----------
@@ -42,9 +44,10 @@ async function refresh() {
       const a = info.access;
       diag.push(`Clé reconnue (utilisateur ${info.userID}). Accès à ta bibliothèque personnelle : ${a.user?.library ? 'oui' : 'NON'}. Accès aux groupes : ${a.groups ? 'oui' : 'non'}.`);
     }
-    const libs = [{ label: 'Bibliothèque personnelle', prefix: `/users/${info.userID}` }];
+    libs = [{ label: 'Bibliothèque personnelle', prefix: `/users/${info.userID}` }];
     try { for (const g of await listGroups(info.userID, S.key)) libs.push({ label: g.data?.name ?? `Groupe ${g.id}`, prefix: `/groups/${g.id}` }); }
     catch (e) { diag.push(`Groupes : ${e.message}`); }
+    if (!libs[sel.lib]) sel.lib = 0;
     readings = [];
     for (const lib of libs) {
       try {
@@ -56,6 +59,24 @@ async function refresh() {
     readings.sort((a, b) => b.lastModified.localeCompare(a.lastModified));
   } catch (e) { error = e.message || String(e); }
   loading = false; render();
+  if (libs.length) await loadCollections();
+}
+
+async function loadCollections() {
+  try { collections = await listCollections(libs[sel.lib].prefix, S.key); } catch (e) { error = e.message; collections = []; }
+  if (sel.col && !collections.some((c) => c.key === sel.col)) sel.col = '';
+  save('lc.sel', sel); items = null; render();
+  if (sel.col) await loadItems();
+}
+async function loadItems() {
+  busy = 'Lecture de la collection…'; items = null; render();
+  try { items = await listCollectionItems(libs[sel.lib].prefix, S.key, sel.col); error = ''; } catch (e) { error = e.message; items = []; }
+  busy = ''; render();
+}
+async function openItem(it) {
+  busy = 'Ouverture…'; render();
+  try { current = await loadReading(it.prefix, S.key, it); error = ''; } catch (e) { error = e.message; }
+  busy = ''; ui.challenge = null; ui.candidates = null; ui.candidatesMsg = ''; render(); window.scrollTo(0, 0);
 }
 
 // ---------- Vues ----------
@@ -106,14 +127,40 @@ function Lire() {
   if (!S.key) return h('p', {}, 'Commence par te connecter à Zotero dans les Réglages.');
   if (loading) return h('p', {}, 'Lecture de Zotero…');
   if (current) return Article(current);
+  const modeBtn = (m, label) => h('button', { 'aria-pressed': String(mode === m), onclick: () => { mode = m; render(); } }, label);
   return h('div', {},
-    h('div', { class: 'row' }, h('h2', {}, 'Lectures récentes'), h('button', { onclick: refresh }, '↻ Actualiser')),
-    h('p', { class: 'mute' }, 'Les articles où tu as surligné ou commenté récemment. Zotero doit avoir synchronisé depuis ton iPad.'),
+    h('details', { open: S.journal.length === 0 }, h('summary', {}, 'Comment ça marche ?'),
+      h('ol', {},
+        h('li', {}, 'Dans « Mes critères », écris ta question de recherche et tes critères.'),
+        h('li', {}, 'Ici, choisis la collection Zotero de ton projet, puis un texte à lire. Lis-le et surligne dans l’app Zotero, comme d’habitude.'),
+        h('li', {}, 'Reviens ici (après synchronisation de Zotero) : écris ta décision et ta raison, classe tes surlignages, puis demande un challenge.'))),
+    h('div', { class: 'row' }, modeBtn('collection', 'Mes textes (par collection)'), modeBtn('recent', 'Récemment annotés'), h('button', { onclick: refresh }, '↻ Actualiser')),
     error && h('p', { class: 'err' }, error),
-    readings && readings.length === 0 && !error && h('p', { class: 'notice' }, 'Aucune annotation trouvée. Dans Zotero (iPad), appuie sur le bouton de synchronisation, attends la fin, puis reviens ici et appuie sur « Actualiser ». Seuls les surlignages et notes faits dans le lecteur de PDF comptent. Vérifie aussi que ta clé donne accès à la bibliothèque (ou au groupe) où se trouvent tes articles.'),
+    busy && h('p', { class: 'mute' }, busy),
+    mode === 'collection' ? Collections() : Recent());
+}
+
+function Collections() {
+  if (!libs.length) return h('button', { class: 'primary', onclick: refresh }, 'Charger ma bibliothèque');
+  const libSel = h('select', { 'aria-label': 'Bibliothèque' }, libs.map((l, i) => h('option', { value: i, selected: i === sel.lib }, l.label)));
+  libSel.addEventListener('change', () => { sel.lib = +libSel.value; sel.col = ''; loadCollections(); });
+  const colSel = h('select', { 'aria-label': 'Collection' }, h('option', { value: '' }, '— choisis ta collection —'), collections.map((c) => h('option', { value: c.key, selected: c.key === sel.col }, c.name)));
+  colSel.addEventListener('change', () => { sel.col = colSel.value; save('lc.sel', sel); if (sel.col) loadItems(); else { items = null; render(); } });
+  return h('div', {},
+    libs.length > 1 && h('div', {}, h('label', {}, 'Bibliothèque'), libSel),
+    h('label', {}, 'Collection de ton projet'), colSel,
+    sel.col && items && items.length === 0 && !busy && h('p', {}, 'Cette collection est vide (ou ne contient que des notes).'),
+    items && h('p', { class: 'mute' }, `${items.length} document(s). Touche un texte pour le travailler ici.`),
+    (items ?? []).map((it) => h('button', { class: 'card', onclick: () => openItem(it) },
+      h('b', {}, it.title), h('div', { class: 'mute' }, [it.authors, it.year].filter(Boolean).join(' · '), it.itemType === 'attachment' ? ' · PDF seul (sans fiche)' : ''))));
+}
+
+function Recent() {
+  return h('div', {},
+    h('p', { class: 'mute' }, 'Les PDF où tu as surligné ou commenté récemment (toutes bibliothèques). Zotero doit avoir synchronisé depuis ton iPad.'),
+    readings && readings.length === 0 && !error && h('p', { class: 'notice' }, 'Aucune annotation trouvée. Dans Zotero (iPad), appuie sur la synchronisation, attends la fin, puis reviens ici et appuie sur « Actualiser ».'),
     diag.length > 0 && h('details', {}, h('summary', { class: 'mute' }, 'Ce que l’outil a vu dans Zotero'), h('ul', {}, diag.map((d) => h('li', { class: 'mute' }, d)))),
-    !readings && !error && h('button', { class: 'primary', onclick: refresh }, 'Charger mes lectures'),
-    (readings ?? []).map((r) => h('button', { class: 'card', onclick: () => { current = r; ui.challenge = null; ui.candidates = null; render(); window.scrollTo(0, 0); } },
+    (readings ?? []).map((r) => h('button', { class: 'card', onclick: () => { current = r; ui.challenge = null; ui.candidates = null; ui.candidatesMsg = ''; render(); window.scrollTo(0, 0); } },
       h('b', {}, r.title), h('div', { class: 'mute' }, [r.authors, r.year].filter(Boolean).join(' · '), ` — ${r.annotations.length} annotation(s)`, r.library && r.prefix.startsWith('/groups') ? ` · groupe : ${r.library}` : ''))));
 }
 
@@ -127,6 +174,7 @@ function Article(r) {
 
   return h('div', {},
     h('button', { onclick: () => { current = null; ui.challenge = null; render(); } }, '← Retour'),
+    r.annotations.length === 0 && h('p', { class: 'notice' }, 'Aucune annotation trouvée sur ce texte. Si tu viens de surligner, laisse Zotero se synchroniser puis rouvre-le. Tu peux quand même écrire ta position.'),
     h('h2', {}, r.title), h('div', { class: 'mute' }, [r.authors, r.year].filter(Boolean).join(' · ')),
     S.profile.question && h('div', { class: 'card sticky-q' }, h('span', { class: 'mute' }, 'Ta question : '), S.profile.question),
     h('h3', {}, '1. Ta position'),
