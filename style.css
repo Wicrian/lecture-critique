@@ -27,3 +27,4 @@ label { display:block; font-weight:600; margin:.7rem 0 .2rem; }
 .q { border-left:4px solid var(--brand); }
 ul.plain { list-style:none; padding:0; margin:0; }
 .sticky-q { position:sticky; top:3.4rem; z-index:1; }
+button.card { display:block; width:100%; text-align:left; min-height:44px; }
