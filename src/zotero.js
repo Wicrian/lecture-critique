@@ -6,7 +6,10 @@ async function call(path, key, { allow404 = false } = {}) {
   if (allow404 && res.status === 404) return null;
   if (res.status === 403 || res.status === 401) throw new Error('Clé Zotero refusée (vérifie qu’elle donne accès en lecture à ta bibliothèque).');
   if (res.status === 429) throw new Error('Zotero demande de ralentir : réessaie dans une minute.');
-  if (!res.ok) throw new Error(`Zotero a répondu ${res.status}.`);
+  if (!res.ok) {
+    const body = (await res.text().catch(() => '')).trim().slice(0, 160);
+    throw new Error(`Zotero a répondu ${res.status} pour ${path.replace(/[?].*$/, '')}${body ? ` — ${body}` : ''}`);
+  }
   return res.json();
 }
 
@@ -93,18 +96,29 @@ export async function listCollectionItems(prefix, key, collectionKey) {
   }));
 }
 
+/** Enfants d'un document (pièces jointes, annotations, notes), sans filtre côté serveur. */
+async function children(prefix, key, itemKey) {
+  const out = [];
+  for (let start = 0; start < 500; start += 100) {
+    const r = await call(`${prefix}/items/${itemKey}/children?limit=100&start=${start}`, key);
+    out.push(...r);
+    if (r.length < 100) break;
+  }
+  return out;
+}
+
 /** Charge un document : ses PDF et toutes les annotations qu'on y a faites. */
 export async function loadReading(prefix, key, item) {
   let atts;
   if (item.itemType === 'attachment') atts = [{ key: item.key, pdf: true }];
   else {
-    const ch = await call(`${prefix}/items/${item.key}/children`, key);
+    const ch = await children(prefix, key, item.key);
     atts = ch.filter((c) => c.data.itemType === 'attachment').map((c) => ({ key: c.data.key, pdf: c.data.contentType === 'application/pdf' }));
   }
   const annotations = [];
   for (const a of atts) {
-    const ch = await call(`${prefix}/items/${a.key}/children?itemType=annotation&limit=100`, key);
-    annotations.push(...ch.map((c) => mapAnnotation(c.data)));
+    const ch = await children(prefix, key, a.key);
+    annotations.push(...ch.filter((c) => c.data.itemType === 'annotation').map((c) => mapAnnotation(c.data)));
   }
   annotations.sort((a, b) => (a.page || '').localeCompare(b.page || '', undefined, { numeric: true }));
   const main = atts.find((a) => a.pdf) ?? atts[0];
